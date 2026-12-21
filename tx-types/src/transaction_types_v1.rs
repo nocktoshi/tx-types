@@ -707,6 +707,7 @@ impl SpendCondition {
 #[derive(Debug, Clone)]
 pub enum LockPrimitiveBody {
     Pkh(Pkh),
+    Pqk(Pqk),
     Tim(Tim),
     Hax(Hax),
     Brn(Brn),
@@ -716,6 +717,23 @@ pub enum LockPrimitiveBody {
 pub struct Pkh {
     pub m: u64,
     pub h: ZSet<Hash>,
+}
+
+/// `%pqk` m-of-n condition over hash-based public-key hashes.
+#[derive(Debug, Clone)]
+pub struct Pqk {
+    pub m: u64,
+    pub h: ZSet<Hash>,
+}
+
+impl Pqk {
+    pub fn to_hashable(&self) -> Hashable {
+        let hash_hashable = self.h.to_hashable(|h| Hashable::Hash(h.clone()));
+        Hashable::cell(
+            Hashable::leaf_from_atom(&self.m.to_le_bytes()),
+            hash_hashable,
+        )
+    }
 }
 
 impl Pkh {
@@ -821,6 +839,7 @@ impl LockPrimitive {
         // The tag is included as a leaf!
         let (tag, body_hashable) = match &self.body {
             LockPrimitiveBody::Pkh(pkh) => ("pkh", pkh.to_hashable()),
+            LockPrimitiveBody::Pqk(pqk) => ("pqk", pqk.to_hashable()),
             LockPrimitiveBody::Tim(tim) => ("tim", tim.to_hashable()),
             LockPrimitiveBody::Hax(hax) => ("hax", hax.to_hashable()),
             LockPrimitiveBody::Brn(brn) => ("brn", brn.to_hashable()),
@@ -1240,6 +1259,7 @@ crate::noun_codec::noun_struct!(
     },
     SpendCondition { p },
     Pkh { m, h },
+    Pqk { m, h },
     Tim { rel, abs },
     Hax { set },
     MerkleProof { root, path },
@@ -1251,6 +1271,7 @@ impl Encode for LockPrimitive {
     fn encode(&self, arena: &mut Arena) -> Result<Noun, Error> {
         let (tag, body) = match &self.body {
             LockPrimitiveBody::Pkh(value) => ("pkh", value.encode(arena)?),
+            LockPrimitiveBody::Pqk(value) => ("pqk", value.encode(arena)?),
             LockPrimitiveBody::Tim(value) => ("tim", value.encode(arena)?),
             LockPrimitiveBody::Hax(value) => ("hax", value.encode(arena)?),
             LockPrimitiveBody::Brn(value) => ("brn", value.encode(arena)?),
@@ -1268,6 +1289,7 @@ impl Decode for LockPrimitive {
         let header = String::decode(tag, arena)?;
         let body = match header.as_str() {
             "pkh" => LockPrimitiveBody::Pkh(Pkh::decode(body, arena)?),
+            "pqk" => LockPrimitiveBody::Pqk(Pqk::decode(body, arena)?),
             "tim" => LockPrimitiveBody::Tim(Tim::decode(body, arena)?),
             "hax" => LockPrimitiveBody::Hax(Hax::decode(body, arena)?),
             "brn" => LockPrimitiveBody::Brn(Brn::decode(body, arena)?),

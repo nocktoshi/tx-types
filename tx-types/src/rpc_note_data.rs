@@ -3,8 +3,8 @@
 use crate::lock::Lock;
 use crate::note_data::{BridgeDepositDataPayload, LockData};
 use crate::{
-    Brn, Hash, Hax, LockPrimitive, LockPrimitiveBody, NoteData, PageNumber, Pkh, SpendCondition,
-    Tim, TimelockRange, UntypedNoun, ZSet,
+    Brn, Hash, Hax, LockPrimitive, LockPrimitiveBody, NoteData, PageNumber, Pkh, Pqk,
+    SpendCondition, Tim, TimelockRange, UntypedNoun, ZSet,
 };
 use base64::Engine;
 use serde_json::Value;
@@ -64,6 +64,17 @@ fn condition(value: &Value) -> Result<SpendCondition, String> {
                     return Err("invalid PKH threshold".into());
                 }
                 LockPrimitiveBody::Pkh(Pkh { m, h })
+            }
+            "pqk" => {
+                let m = value
+                    .get("m")
+                    .and_then(Value::as_u64)
+                    .ok_or("pqk.m is missing")?;
+                let h = hashes(value.get("h").ok_or("pqk.h is missing")?)?;
+                if m == 0 || m > h.wyt() as u64 {
+                    return Err("invalid PQK threshold".into());
+                }
+                LockPrimitiveBody::Pqk(Pqk { m, h })
             }
             "tim" => LockPrimitiveBody::Tim(Tim {
                 rel: range(value.get("relative"))?,

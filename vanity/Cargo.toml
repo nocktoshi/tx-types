@@ -24,4 +24,5 @@ ibig = { workspace = true, default-features = false }
 default = []
 std = ["tx-types/std", "tx-types/embedded", "dep:tempfile"]
 mnemonic = ["dep:bip39"]
+sige = ["mnemonic", "tx-types/sige"]
 export = ["mnemonic", "dep:bs58", "dep:serde_json"]

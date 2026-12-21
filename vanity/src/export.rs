@@ -4,6 +4,8 @@ use tx_types::crypto::cheetah_nostd::ser_a_pt;
 use zeroize::Zeroizing;
 
 use super::{encode_pkh, Match, Mnemonic};
+#[cfg(feature = "sige")]
+use super::SigeMatch;
 
 /// Private JSON for a verified match. Mnemonic recovery uses path `m` and an
 /// empty BIP39 passphrase. The returned buffer erases itself on drop.
@@ -24,6 +26,53 @@ pub fn extended_key_json(found: &Match, chain_code: &[u8; 32]) -> Zeroizing<Stri
     payload[47..].copy_from_slice(found.secret_key_be.as_ref());
     let zprv = Zeroizing::new(bs58::encode(payload.as_ref()).with_check().into_string());
     serialize_key(found, None, Some(&zprv))
+}
+
+/// Private JSON for a Sige lock-root match. Recovery uses the 24-word phrase,
+/// empty passphrase, account 0, and the recorded LMS height and slot index.
+#[cfg(feature = "sige")]
+pub fn sige_key_json(found: &SigeMatch) -> Zeroizing<String> {
+    let mut out = Zeroizing::new(String::with_capacity(1024));
+    out.push_str("{\n");
+    writeln!(&mut *out, "  \"mnemonic\": \"{}\",", found.mnemonic).unwrap();
+    out.push_str("  \"passphrase\": \"\",\n");
+    writeln!(&mut *out, "  \"lms_height\": {},", found.lock.height.height()).unwrap();
+    writeln!(&mut *out, "  \"account\": {},", found.lock.acct).unwrap();
+    writeln!(&mut *out, "  \"index\": {},", found.lock.idx).unwrap();
+    writeln!(
+        &mut *out,
+        "  \"lock_root\": \"{}\",",
+        encode_pkh(found.lock.lock_root.values)
+    )
+    .unwrap();
+    writeln!(
+        &mut *out,
+        "  \"first_name\": \"{}\",",
+        encode_pkh(found.lock.first_name.values)
+    )
+    .unwrap();
+    writeln!(
+        &mut *out,
+        "  \"lms_hash\": \"{}\",",
+        encode_pkh(found.lock.lms_hash.values)
+    )
+    .unwrap();
+    writeln!(
+        &mut *out,
+        "  \"slh_hash\": \"{}\",",
+        encode_pkh(found.lock.slh_hash.values)
+    )
+    .unwrap();
+    out.push_str("  \"lms_pk_hex\": \"");
+    for byte in found.lock.lms_pk {
+        write!(&mut *out, "{byte:02x}").unwrap();
+    }
+    out.push_str("\",\n  \"slh_pk_hex\": \"");
+    for byte in found.lock.slh_pk {
+        write!(&mut *out, "{byte:02x}").unwrap();
+    }
+    out.push_str("\"\n}\n");
+    out
 }
 
 fn serialize_key(

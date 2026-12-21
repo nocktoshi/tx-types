@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mineAddress } from '../browser/miner.js';
 import { WasmKeys } from '../browser/wasm.js';
 
-for (const [keyMode, expectedMode, lanes] of [[undefined, 'extended', 64], ['extended', 'extended', 64], ['raw', 'raw', 64], ['mnemonic', 'mnemonic', 4096]]) {
+for (const [keyMode, expectedMode, lanes] of [[undefined, 'extended', 64], ['extended', 'extended', 64], ['raw', 'raw', 64], ['mnemonic', 'mnemonic', 4096], ['sige', 'sige', 64]]) {
   test(`${keyMode ?? 'default'} recovery uses the correct search lane defaults`, async () => {
     const original = globalThis.Worker;
     let message;

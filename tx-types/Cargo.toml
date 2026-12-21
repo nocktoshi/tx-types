@@ -13,6 +13,7 @@ hmac = { workspace = true }
 sha2 = { workspace = true }
 zeroize = { workspace = true }
 pokenoun = { workspace = true }
+fips205 = { workspace = true, optional = true }
 
 # The Nockchain runtime is selected with the `embedded` / `native` features.
 # Both dependency sets are declared here and aliased onto the canonical crate
@@ -114,3 +115,4 @@ std = [
 ]
 tracy = []
 legacy-tests = []
+sige = ["dep:fips205"]

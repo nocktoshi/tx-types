@@ -29,10 +29,19 @@ mod mnemonic;
 #[cfg(feature = "mnemonic")]
 pub use mnemonic::{derive_mnemonic, Mnemonic, MnemonicBatch, MnemonicMatch, MnemonicSearch};
 
+#[cfg(feature = "sige")]
+mod sige;
+#[cfg(feature = "sige")]
+pub use sige::{derive_sige_mnemonic, SigeBatch, SigeMatch, SigeSearch};
+#[cfg(feature = "sige")]
+pub use tx_types::sige::LmsHeight;
+
 #[cfg(feature = "export")]
 mod export;
 #[cfg(feature = "export")]
 pub use export::{extended_key_json, key_json};
+#[cfg(all(feature = "export", feature = "sige"))]
+pub use export::sige_key_json;
 
 use tx_types::crypto::cheetah_nostd::{
     ch_add, cheetah_pub_from_sk, tip5_hash_words, CheetahPoint, F6lt, G,

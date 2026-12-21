@@ -128,6 +128,34 @@ export class WasmKeys {
     return new Uint32Array(e.memory.buffer, e.reference_ptr() + 24 * 4, 10).slice();
   }
 
+  sigeSetHeight(height) {
+    if (this.exports.sige_set_height(height) !== 1) throw new Error("LMS height must be 5 or 10.");
+  }
+
+  sigeStart(bytes) {
+    if (bytes.length !== 32) throw new Error("Mnemonic entropy must contain 32 bytes.");
+    const e = this.exports;
+    new Uint8Array(e.memory.buffer, e.seed_ptr(), 32).set(bytes);
+    if (e.sige_start() !== 1) throw new Error("Cannot initialize Sige lock-root search.");
+  }
+
+  sigeBatch() {
+    const e = this.exports;
+    const status = e.sige_batch();
+    if (status === 3) throw new Error("Invalid Sige search state.");
+    return { status, tested: e.cpu_attempts() };
+  }
+
+  sigeVerify() {
+    const e = this.exports;
+    if (e.sige_verify() !== 1) throw new Error("Sige recovery verification failed.");
+    return new Uint8Array(e.memory.buffer, e.output_ptr(), e.output_len()).slice();
+  }
+
+  sigeDigest() {
+    return this.mnemonicDigest();
+  }
+
   cpuBatch(limit) {
     const e = this.exports;
     const status = e.cpu_batch(limit);

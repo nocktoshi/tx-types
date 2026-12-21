@@ -31,6 +31,7 @@ fee accounting, lock admission, and deterministic planner.
 | Module | Responsibility |
 | --- | --- |
 | `lock` | Tagged 1/2/4/8/16-condition locks, Merkle proofs, authorization siblings, stub-axis admission |
+| `sige` | Proposed `%pqk` public-key hashes and `%2` LMS/SLH lock roots |
 | `note_data` | Canonical lock and bridge payloads, based-atom validation, opaque payload preservation |
 | `lock_resolver` | Effective signer selection, disclosed/reconstructed locks, candidate-height timelocks and configured fund maturity |
 | `planner` | Candidate ordering, manual selection, exact/minimum fees, refunds, and V0-to-V1 sweeps |
@@ -64,7 +65,8 @@ cargo check -p tx-types --no-default-features --features std,native --lib
 
 [`vanity`](vanity/) provides allocation-free
 `no_std` prefix searches. Enable `mnemonic` for 24-word recovery phrases
-or `export` for private JSON output.
+or `export` for private JSON output. `--sige` mines Sige `%2` lock roots
+from the same phrases.
 
 For a Linux Vulkan GPU (including NVIDIA), generate a `zprv` with:
 
@@ -80,7 +82,8 @@ cargo run --release -p vanity-pkh -- Reid --insensitive --output ./my-key.json
 ```
 
 The CLI defaults to a seed phrase at path `m` with an empty passphrase.
-`--raw-key` searches faster but produces no phrase. Keep the output private;
+`--raw-key` searches faster but produces no phrase. `--sige` searches Sige
+lock roots instead of Cheetah public-key hashes. Keep the output private;
 use `--help` for search options.
 
 Build the reusable WebGPU/WASM browser library:

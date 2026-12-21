@@ -128,6 +128,11 @@ fn lock_primitive_to_json(lp: &LockPrimitive) -> Value {
             "threshold": pkh.m,
             "hashes": pkh.h.tap().into_iter().map(|h| h.to_b58()).collect::<Vec<_>>(),
         }),
+        LockPrimitiveBody::Pqk(pqk) => json!({
+            "type": "pqk",
+            "threshold": pqk.m,
+            "hashes": pqk.h.tap().into_iter().map(|h| h.to_b58()).collect::<Vec<_>>(),
+        }),
         LockPrimitiveBody::Tim(tim) => json!({
             "type": "tim",
             "rel": timelock_range_to_json(&tim.rel),

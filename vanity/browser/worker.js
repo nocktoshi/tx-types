@@ -9,6 +9,37 @@ let cancelled = false;
 let gpu;
 const status = (message) => postMessage({ type: "status", message });
 
+async function mineSige(keys, options) {
+  const { prefix, insensitive, maxAttempts, lmsHeight = 5 } = options;
+  keys.reset(1);
+  keys.prefix(prefix, insensitive);
+  keys.sigeSetHeight(lmsHeight);
+  const entropy = new Uint8Array(32);
+  try {
+    crypto.getRandomValues(entropy);
+    keys.sigeStart(entropy);
+  } finally { entropy.fill(0); }
+  const adapter = "CPU · WASM";
+  postMessage({ type: "backend", adapter, reason: "Sige lock-root search uses CPU keygen." });
+  const started = performance.now();
+  let attempts = 0;
+  while (!cancelled && (!maxAttempts || attempts < maxAttempts)) {
+    const result = keys.sigeBatch();
+    attempts += result.tested;
+    if (result.status === 1) {
+      const bytes = keys.sigeVerify();
+      const pkh = addressFromDigest(keys.sigeDigest());
+      postMessage({ type: "match", pkh, bytes: bytes.buffer, attempts, adapter }, [bytes.buffer]);
+      return;
+    }
+    if (result.status === 2) throw new Error("Sige entropy range exhausted. Start a fresh search.");
+    const seconds = (performance.now() - started) / 1000;
+    postMessage({ type: "progress", attempts, seconds, rate: attempts / seconds, adapter });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  if (!cancelled) postMessage({ type: "limit", attempts });
+}
+
 async function mineMnemonic(keys, options) {
   const { prefix, insensitive, maxAttempts, lanes, backend = "auto" } = options;
   let reason = "CPU selected";
@@ -83,7 +114,7 @@ self.onmessage = async ({ data }) => {
   try {
     const { prefix, insensitive, lanes, steps, maxAttempts, backend = "auto", keyMode = "extended" } = data;
     if (!["auto", "cpu"].includes(backend)) throw new Error("Choose Automatic or CPU for the backend.");
-    if (!["extended", "mnemonic", "raw"].includes(keyMode)) throw new Error("Choose an extended key, mnemonic, or raw key.");
+    if (!["extended", "mnemonic", "raw", "sige"].includes(keyMode)) throw new Error("Choose an extended key, mnemonic, raw key, or Sige lock root.");
     if (!Number.isInteger(steps) || steps < 1 || steps > 16) throw new Error("Steps must be between 1 and 16.");
     if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 0) throw new Error("Attempt limit must be a nonnegative safe integer.");
     keys = await WasmKeys.load(data.wasmUrl);
@@ -92,6 +123,10 @@ self.onmessage = async ({ data }) => {
     keys.prefix(prefix, insensitive);
     if (keyMode === "mnemonic") {
       await mineMnemonic(keys, data);
+      return;
+    }
+    if (keyMode === "sige") {
+      await mineSige(keys, data);
       return;
     }
     let cpuReason = "CPU selected";

@@ -9,8 +9,8 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-tx-types = { path = "../../tx-types", default-features = false }
-vanity = { path = "..", features = ["export"] }
+tx-types = { path = "../../tx-types", default-features = false, features = ["sige"] }
+vanity = { path = "..", features = ["export", "sige"] }
 zeroize = { workspace = true }
 bs58 = { workspace = true }
 serde_json = { workspace = true }

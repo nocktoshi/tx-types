@@ -37,6 +37,9 @@ jobs:
       - name: Run hosted regression tests
         run: cargo test -p tx-types -p pokenoun
 
+      - name: Run Sige lock-root tests
+        run: cargo test -p tx-types --features sige --lib sige
+
       - name: Verify committed reference fixtures
         working-directory: tx-types/tests/reference
         run: sha256sum --check SHA256SUMS

@@ -2,8 +2,10 @@ export interface MineOptions {
   prefix: string;
   /** Ignore case and match documented letter/digit alternatives. */
   insensitive?: boolean;
-  /** Default: extended (zprv, path m, fresh chain code, no phrase). mnemonic uses 24 words and an empty passphrase. */
-  keyMode?: "extended" | "mnemonic" | "raw";
+  /** Default: extended (zprv, path m, fresh chain code, no phrase). mnemonic uses 24 words and an empty passphrase. sige mines a %2 lock root from a 24-word phrase. */
+  keyMode?: "extended" | "mnemonic" | "raw" | "sige";
+  /** LMS tree height for keyMode "sige". Default 5. */
+  lmsHeight?: 5 | 10;
   /** All modes: auto selects WebGPU, then WASM CPU when unavailable or shader compilation fails. */
   backend?: "auto" | "cpu";
   /** GPU lanes: mnemonic 1..4096 (default 4096); extended/raw 1..256 (default 64). */
@@ -28,6 +30,7 @@ export type MineProgress =
   | { type: "progress"; adapter: string; attempts: number; seconds: number; rate: number };
 
 export interface MineResult {
+  /** Cheetah PKH, or the Sige lock root when keyMode is "sige". */
   pkh: string;
   /** UTF-8 private JSON; extended includes zprv and path m; mnemonic includes phrase and recovery settings. */
   keyJson: Uint8Array;

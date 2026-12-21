@@ -10,15 +10,16 @@ use std::time::Duration;
 
 use tx_types::crypto::utils_nostd::{be32_lt, is_zero32, CHEETAH_N};
 use vanity::{
-    encode_pkh, key_json, Match, MatchMode, MatchPosition, Mnemonic, MnemonicSearch, Pattern,
-    Search,
+    encode_pkh, key_json, sige_key_json, LmsHeight, Match, MatchMode, MatchPosition, Mnemonic,
+    MnemonicSearch, Pattern, Search, SigeMatch, SigeSearch,
 };
 use zeroize::Zeroizing;
 
-const HELP: &str = "Usage: vanity-pkh [PREFIX | --suffix TEXT | --contains TEXT] --output <FILE> [--insensitive] [--raw-key] [--threads <N>] [--max-attempts <N>]
+const HELP: &str = "Usage: vanity-pkh [PREFIX | --suffix TEXT | --contains TEXT] --output <FILE> [--insensitive] [--raw-key] [--sige] [--lms-height 5|10] [--threads <N>] [--max-attempts <N>]
 
-Mine a Base58 Nockchain public-key hash pattern (exact matching by default).
+Mine a Base58 Nockchain address pattern (exact matching by default).
 Search 24-word BIP39 phrases using Nockster's master address (path m, empty passphrase).
+--sige mines Sige %2 lock roots from the same phrases (LMS in branch p, SLH-DSA in branch q).
 
   --prefix TEXT      Match the start (also accepted as a positional argument)
   --suffix TEXT      Match the end of the address
@@ -26,6 +27,8 @@ Search 24-word BIP39 phrases using Nockster's master address (path m, empty pass
   --continuous       Keep finding keys; atomically save a JSON array after each match
   --output FILE      Write the winning key as JSON; file must not exist (0600 on Unix)
   --raw-key          Search raw scalars instead of recoverable mnemonics (faster)
+  --sige             Mine Sige post-quantum lock roots instead of Cheetah PKHs
+  --lms-height N     LMS tree height for --sige: 5 (default) or 10
   --threads N        CPU workers (default: available parallelism)
   --max-attempts N   Stop after at most N candidates across all workers
   --insensitive     Ignore case; match a/4, b/8, e/3, i/1, l/1, o/0, s/5, t/7, z/2
@@ -33,8 +36,9 @@ Search 24-word BIP39 phrases using Nockster's master address (path m, empty pass
   -h, --help         Show this help
 
 The output contains the mnemonic, derivation settings, private key, public key, and PKH.
-With --raw-key the output has no mnemonic. Keep the file private and backed up.
-Only the public PKH and search statistics are printed to the terminal.
+With --raw-key the output has no mnemonic. --sige writes the phrase, LMS height, slot,
+lock root, first-name, and public-key hashes. Keep the file private and backed up.
+Only the public address and search statistics are printed to the terminal.
 Two terminal lines refresh: progress every 5s, average duration every 30s.
 The estimate is an average, not a countdown. Redirected output uses plain lines.";
 
@@ -45,6 +49,8 @@ struct Args {
     max_attempts: u64,
     raw_key: bool,
     continuous: bool,
+    sige: bool,
+    lms_height: LmsHeight,
 }
 
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
@@ -53,6 +59,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Args>, String
     let mut position = MatchPosition::Prefix;
     let mut raw_key = false;
     let mut continuous = false;
+    let mut sige = false;
+    let mut lms_height = LmsHeight::H5;
     let mut mode = MatchMode::Exact;
     let mut output = None;
     let mut threads = std::thread::available_parallelism().map_or(1, usize::from);
@@ -61,6 +69,14 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Args>, String
         match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--raw-key" => raw_key = true,
+            "--sige" => sige = true,
+            "--lms-height" => {
+                lms_height = match args.next().as_deref() {
+                    Some("5") => LmsHeight::H5,
+                    Some("10") => LmsHeight::H10,
+                    _ => return Err("--lms-height must be 5 or 10".into()),
+                };
+            }
             "--continuous" => continuous = true,
             "--insensitive" => mode = MatchMode::Insensitive,
             "--prefix" | "--suffix" | "--contains" => {
@@ -102,6 +118,12 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Args>, String
             _ => return Err("choose exactly one match pattern".into()),
         }
     }
+    if sige && raw_key {
+        return Err("--sige requires a recoverable mnemonic; omit --raw-key".into());
+    }
+    if !sige && lms_height != LmsHeight::H5 {
+        return Err("--lms-height is only valid with --sige".into());
+    }
     Ok(Some(Args {
         prefix: Pattern::with_mode(
             &prefix.ok_or("a Base58 match pattern is required")?,
@@ -114,6 +136,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Option<Args>, String
         max_attempts,
         raw_key,
         continuous,
+        sige,
+        lms_height,
     }))
 }
 
@@ -129,12 +153,30 @@ fn random_search() -> Result<Search, String> {
 }
 
 struct Found {
-    key: Match,
+    key: Option<Match>,
     mnemonic: Option<Mnemonic>,
+    sige: Option<SigeMatch>,
+}
+
+impl Found {
+    fn address(&self) -> String {
+        if let Some(sige) = &self.sige {
+            encode_pkh(sige.lock_root()).to_string()
+        } else {
+            encode_pkh(self.key.as_ref().expect("Cheetah match").pkh).to_string()
+        }
+    }
 }
 
 fn write_match(file: &mut KeyOutput, found: &Found) -> Result<(), String> {
-    let json = key_json(&found.key, found.mnemonic.as_ref());
+    let json = if let Some(sige) = &found.sige {
+        sige_key_json(sige)
+    } else {
+        key_json(
+            found.key.as_ref().expect("Cheetah match"),
+            found.mnemonic.as_ref(),
+        )
+    };
     file.save(&json)
         .map_err(|e| format!("cannot save winning key: {e}"))
 }
@@ -142,11 +184,17 @@ fn write_match(file: &mut KeyOutput, found: &Found) -> Result<(), String> {
 enum WorkerSearch {
     Mnemonic(MnemonicSearch),
     Raw(Search),
+    Sige(SigeSearch),
 }
 
 impl WorkerSearch {
-    fn random(raw_key: bool) -> Result<Self, String> {
-        if raw_key {
+    fn random(args: &Args) -> Result<Self, String> {
+        if args.sige {
+            let mut entropy = Zeroizing::new([0; 32]);
+            getrandom::fill(entropy.as_mut()).map_err(|e| format!("OS entropy failed: {e}"))?;
+            return Ok(Self::Sige(SigeSearch::new(entropy, args.lms_height)));
+        }
+        if args.raw_key {
             return random_search().map(Self::Raw);
         }
         let mut entropy = Zeroizing::new([0; 32]);
@@ -161,8 +209,9 @@ impl WorkerSearch {
                 (
                     batch.attempts,
                     batch.matched.map(|found| Found {
-                        key: found.key,
+                        key: Some(found.key),
                         mnemonic: Some(found.mnemonic),
+                        sige: None,
                     }),
                     batch.exhausted,
                 )
@@ -172,8 +221,21 @@ impl WorkerSearch {
                 (
                     batch.attempts,
                     batch.matched.map(|key| Found {
-                        key,
+                        key: Some(key),
                         mnemonic: None,
+                        sige: None,
+                    }),
+                    batch.exhausted,
+                )
+            }
+            Self::Sige(search) => {
+                let batch = search.search_batch(prefix, limit);
+                (
+                    batch.attempts,
+                    batch.matched.map(|found| Found {
+                        key: None,
+                        mnemonic: None,
+                        sige: Some(found),
                     }),
                     batch.exhausted,
                 )
@@ -211,7 +273,7 @@ fn mine(args: Args) -> Result<i32, String> {
             let args = &args;
             let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
                 let result = (|| -> Result<(), String> {
-                    let mut search = WorkerSearch::random(args.raw_key)?;
+                    let mut search = WorkerSearch::random(args)?;
                     let batch_size = if args.raw_key { 256 } else { 1 };
                     while !stop.load(Ordering::Relaxed) {
                         let claim =
@@ -238,7 +300,7 @@ fn mine(args: Args) -> Result<i32, String> {
                                 }
                             }
                             if exhausted {
-                                search = WorkerSearch::random(args.raw_key)?;
+                                search = WorkerSearch::random(args)?;
                             }
                         }
                     }
@@ -269,7 +331,7 @@ fn mine(args: Args) -> Result<i32, String> {
                         break;
                     }
                     progress.finish(completed.load(Ordering::Relaxed));
-                    println!("{}", encode_pkh(found.key.pkh));
+                    println!("{}", found.address());
                     eprintln!(
                         "Match {} saved to {}",
                         output.count(),
@@ -356,6 +418,21 @@ mod tests {
             }
         }
         assert!(parse_args(["I", "--output", "key.json"].into_iter().map(String::from)).is_err());
+        assert!(parse_args(
+            ["nock", "--sige", "--raw-key", "--output", "key.json"]
+                .into_iter()
+                .map(String::from)
+        )
+        .is_err());
+        let sige = parse_args(
+            ["nock", "--sige", "--lms-height", "10", "--output", "key.json"]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(sige.sige);
+        assert_eq!(sige.lms_height, LmsHeight::H10);
     }
 
     #[test]
@@ -377,12 +454,13 @@ mod tests {
         write_match(
             &mut file,
             &Found {
-                key: Match {
+                key: Some(Match {
                     secret_key_be: Zeroizing::new(*found.secret_key_be),
                     public_key,
                     pkh,
-                },
+                }),
                 mnemonic: None,
+                sige: None,
             },
         )
         .unwrap();

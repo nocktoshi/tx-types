@@ -69,6 +69,7 @@ pub mod inner_peeks;
 pub mod inspect;
 pub mod lock;
 pub mod lock_resolver;
+pub mod sige;
 pub mod note_data;
 pub mod planner;
 #[cfg(feature = "std")]

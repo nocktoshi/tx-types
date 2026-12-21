@@ -87,6 +87,7 @@ impl LockResolution {
                 LockPrimitiveBody::Pkh(pkh) => {
                     pkh.m > 0 && pkh.m <= pkh.h.wyt() as u64 && self.signature_count >= pkh.m
                 }
+                LockPrimitiveBody::Pqk(_) => false,
                 LockPrimitiveBody::Tim(tim) => {
                     timelock_admits(&tim.abs, &tim.rel, note.origin_page.value, candidate_height)
                 }

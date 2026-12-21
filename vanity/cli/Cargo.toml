@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 tx-types = { path = "../../tx-types", default-features = false }
-vanity = { path = "..", features = ["export", "std"] }
+vanity = { path = "..", features = ["export", "std", "sige"] }
 getrandom = { workspace = true }
 zeroize = { workspace = true }
 serde_json = { workspace = true }

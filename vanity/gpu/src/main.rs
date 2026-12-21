@@ -32,6 +32,7 @@ Defaults to a zprv extended private key at path m, with no seed phrase.
   --steps N          Candidates per lane per batch (default 16; 1–16)
   --max-attempts N    Stop after at most N candidates (default: unlimited)
   --raw-key          Export a raw signing key instead of zprv
+  --sige             Mine Sige lock roots on the CPU with vanity-pkh --sige
   --list-gpus        List Vulkan adapters without starting a search
   --self-test        Verify the GPU against Rust without writing a backup
   -h, --help         Show this help
@@ -80,6 +81,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
             "--self-test" => result.self_test = true,
             "--insensitive" => insensitive = true,
             "--raw-key" => result.raw_key = true,
+            "--sige" => {
+                return Err(
+                    "Sige lock-root mining is CPU-only. Run vanity-pkh --sige with the same pattern."
+                        .into(),
+                )
+            }
             "--continuous" => result.continuous = true,
             "--prefix" | "--suffix" | "--contains" => {
                 if prefix.is_some() {

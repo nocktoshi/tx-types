@@ -14,6 +14,7 @@ vanity = { git = "https://github.com/SWPSCO/tx-types", features = ["export"] }
 
 - The default library provides `Prefix`, `Pattern`, `Search`, address encoding, and public-key hashing.
 - `mnemonic` adds `MnemonicSearch` and 24-word BIP39 recovery at path `m` with an empty passphrase.
+- `sige` adds `SigeSearch` for Sige `%2` lock roots derived from those phrases.
 - `export` includes mnemonic support and private JSON serialization.
 - `std` enables hosted integration; with `export`, it adds atomic `KeyOutput` backups.
 
@@ -59,12 +60,15 @@ for all options and exit codes.
 
 ```sh
 cargo run --release -p vanity-pkh -- Reid --insensitive --output ./my-key.json
+cargo run --release -p vanity-pkh -- --sige nock --insensitive --output ./sige-key.json
 ```
 
 The CLI in `cli/` defaults to a 24-word seed phrase. `--raw-key` searches faster
-and produces a private key without a recovery phrase. Output files contain private
-key material and are created without overwriting existing files. Run `--help`
-for thread and attempt limits.
+and produces a private key without a recovery phrase. `--sige` mines Sige
+post-quantum lock roots from recoverable phrases; `--lms-height 5` (default) or
+`10` selects the LMS tree. Output files contain private key material and are
+created without overwriting existing files. Run `--help` for thread and attempt
+limits.
 
 Two terminal lines refresh in place: progress every 5 seconds and an estimated
 average duration every 30 seconds. Elapsed time uses minutes and hours as needed.
@@ -100,8 +104,9 @@ URL overrides.
 The browser defaults to `keyMode: "extended"`: it mines at raw-key speed, then
 exports a version-1 master `zprv` with a fresh random chain code at path `m`.
 The root address remains the mined address; there is no seed phrase. `mnemonic`
-searches recoverable 24-word phrases, and `raw` exports a scalar without HD
-metadata. Rust callers use `extended_key_json` with their own random chain code.
+searches recoverable 24-word phrases, `sige` searches Sige lock roots from those
+phrases on the CPU, and `raw` exports a scalar without HD metadata. Rust callers
+use `extended_key_json` with their own random chain code.
 
 `expectedVanityAttempts(prefix, insensitive)` accounts for canonical Base58 and
 letter/digit matching. Divide it by the measured candidate rate for an estimated
@@ -116,6 +121,7 @@ failures stop the search. `backend: "cpu"` skips GPU initialization.
 
 ```sh
 cargo test -p vanity --all-features
+cargo test -p tx-types --features sige --lib sige
 cargo test -p vanity-pkh -p vanity-pkh-wasm -p vanity-gpu
 cargo test --release -p vanity-gpu --test cli -- --ignored --test-threads=1 # hardware Vulkan GPU
 cargo check -p vanity --features mnemonic --lib --target thumbv7em-none-eabihf

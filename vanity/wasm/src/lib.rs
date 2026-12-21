@@ -11,8 +11,9 @@ use std::cell::RefCell;
 use tx_types::crypto::cheetah_nostd::cheetah_pub_from_sk;
 use tx_types::crypto::utils_nostd::{be32_lt, is_zero32, CHEETAH_N};
 use vanity::{
-    derive_mnemonic, encode_pkh, extended_key_json, key_json, pkh_from_public_key, Match,
-    MatchMode, MnemonicMatch, MnemonicSearch, Prefix, Search,
+    derive_mnemonic, derive_sige_mnemonic, encode_pkh, extended_key_json, key_json,
+    pkh_from_public_key, sige_key_json, LmsHeight, Match, MatchMode, MnemonicMatch, MnemonicSearch,
+    Prefix, Search, SigeMatch, SigeSearch,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -30,6 +31,9 @@ struct Session {
     output: Zeroizing<Vec<u8>>,
     mnemonic: Option<MnemonicSearch>,
     mnemonic_match: Option<MnemonicMatch>,
+    sige: Option<SigeSearch>,
+    sige_match: Option<SigeMatch>,
+    sige_height: LmsHeight,
     gpu_mnemonic: mnemonic_gpu::GpuMnemonic,
     cpu: Option<Search>,
     cpu_total: u32,
@@ -49,6 +53,9 @@ impl Default for Session {
             output: Zeroizing::new(Vec::new()),
             mnemonic: None,
             mnemonic_match: None,
+            sige: None,
+            sige_match: None,
+            sige_height: LmsHeight::H5,
             gpu_mnemonic: mnemonic_gpu::GpuMnemonic::default(),
             cpu: None,
             cpu_total: 0,
@@ -326,6 +333,96 @@ pub extern "C" fn mnemonic_verify() -> u32 {
                 .chain(key.pkh),
             &mut s.reference,
         );
+        s.output.extend_from_slice(json.as_bytes());
+        1
+    })
+}
+
+/// Select LMS height 5 or 10 for the next Sige search.
+#[no_mangle]
+pub extern "C" fn sige_set_height(height: u32) -> u32 {
+    SESSION.with(|cell| {
+        let mut s = cell.borrow_mut();
+        match LmsHeight::from_u8(height as u8) {
+            Some(value) => {
+                s.sige_height = value;
+                1
+            }
+            None => 0,
+        }
+    })
+}
+
+/// Consume seed_ptr as 256 bits of Sige mnemonic entropy.
+#[no_mangle]
+pub extern "C" fn sige_start() -> u32 {
+    SESSION.with(|cell| {
+        let mut s = cell.borrow_mut();
+        s.sige = None;
+        s.sige_match = None;
+        s.output.zeroize();
+        s.cpu_attempts = 0;
+        let entropy = Zeroizing::new(*s.seed_input);
+        s.seed_input.zeroize();
+        if s.prefix.is_none() {
+            return 0;
+        }
+        s.sige = Some(SigeSearch::new(entropy, s.sige_height));
+        1
+    })
+}
+
+/// Test one Sige mnemonic derivation so the worker can handle cancellation.
+#[no_mangle]
+pub extern "C" fn sige_batch() -> u32 {
+    SESSION.with(|cell| {
+        let mut s = cell.borrow_mut();
+        s.cpu_attempts = 0;
+        s.sige_match = None;
+        s.output.zeroize();
+        let Some(prefix) = s.prefix else {
+            return 3;
+        };
+        let Some(search) = s.sige.as_mut() else {
+            return 3;
+        };
+        let batch = search.search_batch(&prefix, 1);
+        s.cpu_attempts = batch.attempts as u32;
+        s.sige_match = batch.matched;
+        if s.sige_match.is_some() {
+            1
+        } else if batch.exhausted {
+            2
+        } else {
+            0
+        }
+    })
+}
+
+/// Re-derive the winning Sige phrase and export lock-root recovery JSON.
+#[no_mangle]
+pub extern "C" fn sige_verify() -> u32 {
+    SESSION.with(|cell| {
+        let mut s = cell.borrow_mut();
+        s.output.zeroize();
+        let Some(prefix) = s.prefix else {
+            return 0;
+        };
+        let Some(found) = &s.sige_match else {
+            return 0;
+        };
+        let Some(restored) = derive_sige_mnemonic(&found.mnemonic, found.lock.height) else {
+            return 0;
+        };
+        if restored.lock.lock_root != found.lock.lock_root
+            || !prefix.matches(&encode_pkh(restored.lock_root()))
+        {
+            return 0;
+        }
+        let json = sige_key_json(&restored);
+        let mut digest = [0u32; 10];
+        split_words(restored.lock.lock_root.values.into_iter(), &mut digest);
+        s.reference[24..].copy_from_slice(&digest);
         s.output.extend_from_slice(json.as_bytes());
         1
     })
